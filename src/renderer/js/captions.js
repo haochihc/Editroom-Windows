@@ -23,6 +23,12 @@
         this.progress[media.id] = data;
         this.updateProgressUI(media.id);
       });
+      if (window.__ER_ASR_MODE__ === 'cloud' && window.api.getAsrConfig) {
+        window.api.getAsrConfig().then((cfg) => {
+          this.cloudCfg = Object.assign({ baseUrl: '', apiKey: '', model: '' }, cfg || {});
+          if (this.open) this.renderPanel();
+        }).catch(() => {});
+      }
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && this.open && !ER.Export.modalOpen) { this.closePanel(); }
       });
@@ -284,11 +290,26 @@
       const langSel = (() => { try { return localStorage.getItem('editroom.asrLang') || 'auto'; } catch (_) { return 'auto'; } })();
       const langOpts = [['auto', '自动检测'], ['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']]
         .map(([v, l]) => `<option value="${v}" ${v === langSel ? 'selected' : ''}>${l}</option>`).join('');
+      const cloud = window.__ER_ASR_MODE__ === 'cloud';
+      const cc = Object.assign({ baseUrl: '', apiKey: '', model: '' }, this.cloudCfg || {});
+      const cloudBlock = cloud ? `
+          <div class="cap-cloud" id="capCloud">
+            <div class="cap-section-title">${ER.icon('sliders', 13)}<span>云端语音识别设置（在线版）</span></div>
+            <div class="row3">
+              <input class="inp" id="capCloudBase" placeholder="接口地址，如 https://api.openai.com/v1 或 https://api.groq.com/openai/v1" value="${U.esc(cc.baseUrl || '')}" spellcheck="false">
+              <input class="inp" id="capCloudModel" placeholder="模型名，如 whisper-1 / whisper-large-v3" value="${U.esc(cc.model || '')}" spellcheck="false">
+              <input class="inp" id="capCloudKey" type="password" placeholder="API Key（只保存在本机）" value="${U.esc(cc.apiKey || '')}" spellcheck="false">
+            </div>
+            <div class="field-hint" style="display:flex;align-items:center;gap:10px">
+              <span style="flex:1">识别时会把素材的音频上传到上面填的 OpenAI 兼容 /audio/transcriptions 接口（OpenAI、Groq、硅基流动或自建服务），需要电脑能联网。</span>
+              <button class="btn small accent" id="capCloudSave">保存设置</button>
+            </div>
+          </div>` : '';
       const html = `<div class="modal-backdrop" id="capBackdrop">
         <div class="modal wide cap-modal">
           <div class="m-head">
             <div><h2>自动字幕</h2>
-              <div class="m-sub" style="margin:4px 0 0">本地语音识别 whisper.cpp · 离线完成，素材不出本机 · 字幕会跟着片段裁剪和移动</div></div>
+              <div class="m-sub" style="margin:4px 0 0">${cloud ? '云端语音识别（在线版）· 调用你配置的兼容接口 · 字幕会跟着片段裁剪和移动' : '本地语音识别 whisper.cpp · 离线完成，素材不出本机 · 字幕会跟着片段裁剪和移动'}</div></div>
             <button class="m-close" data-cap-close title="关闭">${ER.icon('x', 16)}</button>
           </div>
           <div class="cap-toolbar">
@@ -296,7 +317,7 @@
             <select class="inp cap-lang" id="capLang" title="识别语言">${langOpts}</select>
             <label class="cap-check"><input type="checkbox" id="capEnabled" ${p.captions.enabled ? 'checked' : ''}> 在预览与导出中显示字幕</label>
             <span class="cap-count">${cues.length ? `当前时间线 ${cues.length} 条字幕` : '还没有可显示的字幕'}</span>
-          </div>
+          </div>${cloudBlock}
           <div class="cap-section-title">${ER.icon('video', 13)}<span>素材识别状态</span></div>
           <div class="cap-list">${rows}</div>
           <div class="cap-grid">
@@ -348,6 +369,21 @@
       if (allBtn) allBtn.addEventListener('click', () => this.transcribeAll());
       const langEl = root.querySelector('#capLang');
       if (langEl) langEl.addEventListener('change', () => { try { localStorage.setItem('editroom.asrLang', langEl.value); } catch (_) {} });
+      const cloudSave = root.querySelector('#capCloudSave');
+      if (cloudSave) cloudSave.addEventListener('click', async () => {
+        const cfg = {
+          baseUrl: (root.querySelector('#capCloudBase') || {}).value || '',
+          model: (root.querySelector('#capCloudModel') || {}).value || '',
+          apiKey: (root.querySelector('#capCloudKey') || {}).value || '',
+        };
+        try {
+          await window.api.setAsrConfig(cfg);
+          this.cloudCfg = cfg;
+          ER.toast && ER.toast('云端识别设置已保存', 'success');
+        } catch (e) {
+          ER.toast && ER.toast('保存失败：' + ((e && e.message) || e), 'error');
+        }
+      });
 
       const en = root.querySelector('#capEnabled');
       if (en) en.addEventListener('change', () => {

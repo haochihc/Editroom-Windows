@@ -48,6 +48,10 @@ ER.util = {
   toFileUrl(p) {
     if (!p) return '';
     if (/^(file|https?|data|blob):/i.test(p)) return p;
+    if (typeof window !== 'undefined' && typeof window.__erFileUrl === 'function') {
+      const u = window.__erFileUrl(p);
+      if (u) return u;
+    }
     const norm = String(p).replace(/\\/g, '/');
     return 'file:///' + norm.split('/').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/');
   },

@@ -19,3 +19,8 @@ debug.log
 
 # 本机工作文档（含个人本机路径，不公开）
 PROJECT_HANDOFF.md
+
+# Tauri / Rust 构建产物（cargo target、生成文件）
+src-tauri/target/
+src-tauri/gen/
+*_e2e_tmp/

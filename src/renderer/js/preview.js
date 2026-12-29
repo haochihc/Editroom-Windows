@@ -189,6 +189,7 @@
           el.playsInline = true;
           el.draggable = false;
           el.muted = true;
+          if (window.__erFileUrl) el.crossOrigin = 'anonymous';
           const vSrc = srcOf(clip, media);
           if (media && vSrc) el.src = U.toFileUrl(vSrc);
           el.addEventListener('error', () => this.markBroken(layer, media));
@@ -202,6 +203,7 @@
           const img = document.createElement('img');
           img.draggable = false;
           img.alt = '';
+          if (window.__erFileUrl) img.crossOrigin = 'anonymous';
           if (media && media.path) img.src = U.toFileUrl(media.path);
           img.addEventListener('error', () => this.markBroken(layer, media));
           layer.appendChild(img);
@@ -228,6 +230,7 @@
         const media = clip.mediaId ? p.media[clip.mediaId] : null;
         const el = document.createElement('audio');
         el.preload = 'auto';
+        if (window.__erFileUrl) el.crossOrigin = 'anonymous';
         const aSrc = srcOf(clip, media);
         if (media && aSrc) el.src = U.toFileUrl(aSrc);
         this.audios.set(clip.id, { el });

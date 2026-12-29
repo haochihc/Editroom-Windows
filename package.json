@@ -1,8 +1,8 @@
 {
   "name": "editroom-windows",
   "productName": "Editroom",
-  "version": "1.3.0",
-  "description": "Editroom for Windows - 轻量、强大的本地视频剪辑器",
+  "version": "2.0.0",
+  "description": "Editroom for Windows v2.0.0 — Tauri (Rust) 壳重制版，轻量本地视频剪辑器（离线版 / 在线版）",
   "main": "src/main/main.js",
   "author": "Editroom Windows",
   "license": "MIT",

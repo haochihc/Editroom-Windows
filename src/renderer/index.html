@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob: http://127.0.0.1:*; media-src 'self' file: blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; font-src 'self' data:;" />
   <title>Editroom</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -184,7 +184,9 @@
 
   <script src="../shared/captions.js"></script>
   <script src="../shared/transitions.js"></script>
+  <script src="tauri-shim.js"></script>
   <script src="js/util.js"></script>
+  <script src="js/render-core.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/state.js"></script>
   <script src="js/preview.js"></script>

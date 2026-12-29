@@ -585,15 +585,20 @@
       if (!hasFiles(e)) return;
       e.preventDefault();
       dragDepth = 0; showDrop(false);
-      const files = Array.from(e.dataTransfer.files || []);
-      const paths = files.map(f => window.api.getPathForFile(f)).filter(Boolean);
+      const paths = window.__tauriDropPaths && window.__tauriDropPaths.length
+        ? window.__tauriDropPaths.splice(0)
+        : Array.from(e.dataTransfer.files || []).map(f => window.api.getPathForFile(f)).filter(Boolean);
       if (!paths.length) return;
       const overTimeline = !!e.target.closest('#tlScroll');
+      await handleDroppedFiles(paths, e.clientX, e.clientY, overTimeline);
+    });
+
+    async function handleDroppedFiles(paths, clientX, clientY, overTimeline) {
       let dropT = null, dropLane = -1;
       if (overTimeline) {
         const rect = $('lanes').getBoundingClientRect();
-        dropT = Math.max(0, (e.clientX - rect.left) / ER.state.zoom);
-        dropLane = Math.floor((e.clientY - rect.top) / 64);
+        dropT = Math.max(0, (clientX - rect.left) / ER.state.zoom);
+        dropLane = Math.floor((clientY - rect.top) / 64);
       }
       const added = await ER.Library.importFiles(paths);
       if (overTimeline && added && added.length) {
@@ -608,7 +613,14 @@
         ER.markDirty();
         ER.notifyChanged();
       }
-    });
+    }
+    window.__erHandleDroppedFiles = async (paths, x, y) => {
+      if (!Array.isArray(paths) || !paths.length) return;
+      dragDepth = 0; showDrop(false);
+      const el = document.elementFromPoint(x, y);
+      const overTimeline = !!(el && el.closest('#tlScroll'));
+      await handleDroppedFiles(paths, x, y, overTimeline);
+    };
 
     // 从媒体库拖到时间线
     const sc = $('tlScroll');
@@ -682,7 +694,7 @@
           <button class="m-close" id="helpClose">${ER.icon('x', 16)}</button></div>
         ${groups.map(g => `<div class="help-sec-title">${g[0]}</div><div class="help-cols">${g[1].map(k => `<div class="kbd-row"><span>${k[0]}</span><span>${k[1]}</span></div>`).join('')}</div>`).join('')}
         <div class="about-line">
-          <b style="color:var(--dim)">Editroom for Windows ${U.esc(appInfo.version || '1.0.0')}</b> · 参考 Editroom（MIT）的界面与功能设计，使用 Electron + 内置 FFmpeg 重新实现。<br/>
+          <b style="color:var(--dim)">Editroom for Windows ${U.esc(appInfo.version || '1.0.0')}</b> · 参考 Editroom（MIT）的界面与功能设计，使用 Tauri（Rust）+ 内置 FFmpeg 重新实现。<br/>
           支持 4K 实时预览与导出、多轨剪辑、调色、变速、文字、自动字幕（本地语音识别 whisper.cpp）、对白搜索、AI 剪辑（离线引擎 / OpenAI 兼容接口）。<br/>
           素材、字幕与成片只保存在你自己的电脑上。
         </div>

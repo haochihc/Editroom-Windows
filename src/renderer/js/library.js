@@ -24,6 +24,7 @@
 
       // ---- 素材卡片点击 / 双击 / 右键 / 拖拽 ----
       grid.addEventListener('click', (e) => {
+        if (this._suppressClick) { this._suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
         const addBtn = e.target.closest('.lib-add');
         const card = e.target.closest('.lib-card');
         if (e.target.closest('.lib-empty-cat')) { return; }
@@ -41,6 +42,7 @@
       });
 
       grid.addEventListener('dblclick', (e) => {
+        if (this._suppressClick) { this._suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
         const card = e.target.closest('.lib-card');
         if (!card) return;
         if (this.query && this.transcriptTextMatch(card.dataset.id)) {
@@ -150,6 +152,112 @@
           this.openBlankMenu(e.clientX, e.clientY);
         });
       }
+
+      // Tauri / WebView2 在 Windows 上开启了系统文件拖放，会吞掉页面内的 HTML5 drag 事件；
+      // 这里改用 Pointer Events 自己实现「卡片拖到时间线 / 拖到分类 / 卡片排序」，Electron 版继续走原生 HTML5 拖放。
+      if (window.__ER_VARIANT__) this.bindPointerDrag();
+    },
+
+    // ---------- Tauri 内部指针拖拽（替代被 WebView2 拦截的 HTML5 DnD） ----------
+    bindPointerDrag() {
+      const grid = document.getElementById('libGrid');
+      const cats = document.getElementById('libCats');
+      if (!grid) return;
+      const self = this;
+      let st = null;
+      const clearHl = () => {
+        const sc = document.getElementById('tlScroll');
+        if (sc) sc.classList.remove('dragover');
+        document.querySelectorAll('.lib-cat.drop-over').forEach(el => el.classList.remove('drop-over'));
+        document.querySelectorAll('.lib-card.drop-before,.lib-card.drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+      };
+      const cleanup = () => {
+        if (st) {
+          st.card.classList.remove('dragging');
+          if (st.ghost && st.ghost.parentNode) st.ghost.parentNode.removeChild(st.ghost);
+        }
+        document.body.classList.remove('lib-pointer-dragging');
+        clearHl();
+        st = null;
+      };
+      const onMove = (e) => {
+        if (!st) return;
+        if (!st.active) {
+          if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 6) return;
+          st.active = true;
+          document.body.classList.add('lib-pointer-dragging');
+          st.card.classList.add('dragging');
+          const rect = st.card.getBoundingClientRect();
+          const ghost = st.card.cloneNode(true);
+          ghost.querySelectorAll('.lib-add,.lib-used').forEach(x => x.remove());
+          ghost.classList.remove('selected', 'dragging', 'drop-before', 'drop-after');
+          ghost.classList.add('lib-drag-ghost');
+          ghost.style.width = Math.round(rect.width) + 'px';
+          document.body.appendChild(ghost);
+          st.ghost = ghost;
+        }
+        e.preventDefault();
+        st.ghost.style.left = (e.clientX + 10) + 'px';
+        st.ghost.style.top = (e.clientY + 10) + 'px';
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const sc = document.getElementById('tlScroll');
+        const overTl = !!(el && el.closest('#tlScroll'));
+        if (sc) sc.classList.toggle('dragover', overTl);
+        const chip = el && el.closest('.lib-cat');
+        cats.querySelectorAll('.lib-cat.drop-over').forEach(x => { if (x !== chip) x.classList.remove('drop-over'); });
+        if (chip && chip.dataset.cat !== '__new' && !overTl) chip.classList.add('drop-over');
+        const overCard = el && el.closest('#libGrid .lib-card');
+        grid.querySelectorAll('.lib-card.drop-before,.lib-card.drop-after').forEach(x => { if (x !== overCard) x.classList.remove('drop-before', 'drop-after'); });
+        if (overCard && overCard !== st.card && !overTl) {
+          const r = overCard.getBoundingClientRect();
+          const before = e.clientX < r.left + r.width / 2;
+          overCard.classList.toggle('drop-before', before);
+          overCard.classList.toggle('drop-after', !before);
+        }
+      };
+      const finish = (e, cancelled) => {
+        if (!st) return;
+        const wasActive = st.active;
+        const id = st.id;
+        const sx = e.clientX, sy = e.clientY;
+        const cardEl = st.card;
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        if (!wasActive) { st = null; return; }
+        cleanup();
+        self._suppressClick = true;
+        clearTimeout(self._supT);
+        self._supT = setTimeout(() => { self._suppressClick = false; }, 120);
+        if (cancelled) return;
+        const el = document.elementFromPoint(sx, sy);
+        if (!el) return;
+        const sc = document.getElementById('tlScroll');
+        if (sc && el.closest('#tlScroll')) {
+          if (ER.addMediaAtDrop) ER.addMediaAtDrop(id, { clientX: sx, clientY: sy, target: el });
+        } else if (el.closest('.lib-cat')) {
+          const chip = el.closest('.lib-cat');
+          if (chip.dataset.cat !== '__new') this.moveToCategory(id, chip.dataset.cat === 'none' ? '' : chip.dataset.cat);
+        } else if (el.closest('#libGrid .lib-card')) {
+          const target = el.closest('#libGrid .lib-card');
+          if (target && target !== cardEl) {
+            const r = target.getBoundingClientRect();
+            this.reorderBefore(id, target.dataset.id, sx < r.left + r.width / 2);
+          }
+        }
+      };
+      const onUp = (e) => finish(e, false);
+      const onCancel = (e) => finish(e, true);
+      grid.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        if (e.target.closest('.lib-add') || e.target.closest('button')) return;
+        const card = e.target.closest('.lib-card');
+        if (!card) return;
+        st = { id: card.dataset.id, card, x: e.clientX, y: e.clientY, active: false, ghost: null };
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', onCancel, true);
+      });
     },
 
     // ---------- 选择 ----------
@@ -248,7 +356,7 @@
             ${clipCount > 0 ? `<span class="lib-used" title="时间线上已使用 ${clipCount} 次">×${clipCount}</span>` : ''}
           </div>`;
         }
-        return `<div class="lib-card${sel}" draggable="true" data-id="${U.esc(m.id)}" data-kind="${U.esc(m.kind || '')}" title="${U.esc(m.name)}&#10;单击选中 · 双击添加到时间线 · 右键更多操作">
+        return `<div class="lib-card${sel}" draggable="${window.__ER_VARIANT__ ? 'false' : 'true'}" data-id="${U.esc(m.id)}" data-kind="${U.esc(m.kind || '')}" title="${U.esc(m.name)}&#10;单击选中 · 双击添加到时间线 · 右键更多操作">
           ${thumbInner}
           <div class="lib-name">${U.esc(String(m.name || '').replace(/\.[^.]+$/, ''))}</div>
           ${cat ? `<span class="lib-cat-badge" title="分类：${U.esc(cat.name)}">${U.esc(cat.name)}</span>` : ''}

@@ -392,7 +392,5 @@ function buildFFmpegArgs(project, opts, paths) {
     filterGraph: filters.join(';\n'),
   };
 }
-
-/**
   root.EditroomRenderCore = { buildFFmpegArgs, computeDuration, resolveClips, effectiveDuration, atempoChain, ffColor };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -19,6 +19,7 @@ const endMarker = lines.findIndex((l) => l.trim().startsWith('* 运行导出。'
 if (start < 0 || endMarker < 0) throw new Error('render.js 结构变化：找不到 clamp 或 runExport 注释，请更新 gen-render-core.js');
 let end = endMarker;
 while (end > start && lines[end].trim() !== '/**') end--;
+end -= 1; // 不包含 runExport 的 JSDoc 注释块
 while (end > start && lines[end].trim() === '') end--;
 
 const body = lines.slice(start, end + 1).join('\n')

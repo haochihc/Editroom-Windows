@@ -720,9 +720,15 @@ pub fn run() {
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
                 .unwrap_or_else(|| PathBuf::from("."));
-            let data_dir = dirs::data_dir()
-                .unwrap_or_else(|| exe_dir.clone())
-                .join("Editroom");
+            let data_dir = std::env::var("EDITROOM_DATA_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    dirs::data_dir()
+                        .unwrap_or_else(|| exe_dir.clone())
+                        .join("Editroom")
+                });
             let cache_dir = data_dir.join("cache");
             let _ = fs::create_dir_all(&data_dir);
             let port = server::start_media_server().map_err(|e| format!("本地媒体服务启动失败：{}", e))?;

@@ -658,6 +658,7 @@
     ER.toast && ER.toast(`已添加：${media.name}`);
     if (dclip && ER.followTo) ER.followTo(dclip.start);
   }
+  ER.addMediaAtDrop = addMediaAtDrop;
   function showDrop(show) {
     const el = $('dropOverlay');
     if (el) el.classList.toggle('hidden', !show);

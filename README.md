@@ -1,18 +1,18 @@
 # Editroom for Windows（非官方 Windows 二创版）
 
-[![Version](https://img.shields.io/badge/version-2.0.0-green)]() [![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)]() [![Engine](https://img.shields.io/badge/Tauri%202-Rust-orange)]() [![License](https://img.shields.io/badge/license-MIT-yellow)]()
+[![Version](https://img.shields.io/badge/version-2.0.1-green)]() [![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)]() [![Engine](https://img.shields.io/badge/Tauri%202-Rust-orange)]() [![License](https://img.shields.io/badge/license-MIT-yellow)]()
 
-轻量、本地运行的 Windows 视频剪辑器。界面布局与操作逻辑参考 macOS 开源剪辑软件 **[Editroom](https://github.com/robbietilton/Editroom)**（Swift 原生应用），本项目在 Windows 上独立重写实现。**v2.0.0 起桌面壳从 Electron 升级为 Tauri 2（Rust）**：主程序 `Editroom.exe` 只有 **5.16MB**（v1.3.0 的 Electron 版是 239MB），界面仍是原生 HTML/CSS/JS + 内置 FFmpeg 9.1，免安装、解压即用。
+轻量、本地运行的 Windows 视频剪辑器。界面布局与操作逻辑参考 macOS 开源剪辑软件 **[Editroom](https://github.com/robbietilton/Editroom)**（Swift 原生应用），本项目在 Windows 上独立重写实现。**v2.0.1 起桌面壳从 Electron 升级为 Tauri 2（Rust）**：主程序 `Editroom.exe` 只有 **5.16MB**（v1.3.0 的 Electron 版是 239MB），界面仍是原生 HTML/CSS/JS + 内置 FFmpeg 9.1，免安装、解压即用。
 
-### v2.0.0 两个版本：离线版 / 在线版
+### v2.0.1 两个版本：离线版 / 在线版
 
 | | **离线版（Offline）** | **在线版（Online）** |
 |---|---|---|
 | 适合谁 | 想开箱即用、不想申请 API Key、素材涉密不能出本机 | 机器空间紧张、或者手里已经有 OpenAI 兼容语音接口（OpenAI / 硅基流动 / Groq / 自建网关等） |
 | 自动字幕（ASR） | 内置 **whisper.cpp + ggml-base 多语言模型**，完全本机识别，断网也能用 | **不内置 whisper 运行时和模型**，改用你在字幕面板「云端语音识别设置」里填的 Base URL / 模型 / API Key，走标准 `/audio/transcriptions` 接口 |
 | 其他功能 | 剪辑、转场、调色、导出、示波器、Magic 本地引擎、节拍/静音分析等全部一致 | 与离线版完全一致 |
-| 解压后体积（实测） | **361.33MB**（其中 FFmpeg 210.7MB + whisper 运行时/模型 143.9MB + 主程序 5.16MB） | **215.92MB**（只有 FFmpeg 210.7MB + 主程序 5.16MB） |
-| 发行压缩包（实测） | `Editroom-Windows-x64-Offline-v2.0.0.zip`，**210.43MB** | `Editroom-Windows-x64-Online-v2.0.0.zip`，**81.86MB** |
+| 解压后体积（实测） | **361.35MB**（其中 FFmpeg 210.7MB + whisper 运行时/模型 143.9MB + 主程序 5.16MB） | **215.93MB**（只有 FFmpeg 210.7MB + 主程序 5.16MB） |
+| 发行压缩包（实测） | `Editroom-Windows-x64-Offline-v2.0.1.zip`，**210.43MB** | `Editroom-Windows-x64-Online-v2.0.1.zip`，**81.86MB** |
 | 对比旧版 Electron v1.3.0 | 旧包解压 714.85MB / 压缩包 363.77MB / 壳 exe 239.36MB | 在线版解压体积只有旧版的 30%，压缩包 81.86MB 不到旧版的四分之一 |
 
 > 两个版本的界面、剪辑/导出/转场/调色/示波器/媒体库/工程文件完全一样，**唯一区别就是「自动字幕」走本地 whisper 还是走云端接口**；在线版没配接口时点识别会弹出明确提示，不会静默失败。在线版会把音频上传到你自己填写的识别服务，隐私说明见 [DISCLAIMER.md](DISCLAIMER.md) 第 4 节。
@@ -24,7 +24,11 @@
 
 ---
 
-## 功能特性（v2.0.0，沿用并包含 v1.3.0 全部能力）
+## v2.0.1 修复（2026-12-29）
+
+- **修复 Windows 下媒体库卡片拖不进时间线**：Tauri 2 默认开启系统级文件拖放，WebView2 在 Windows 上会吞掉页面内的 HTML5 drag 事件，导致「把素材从左侧拖到时间线」、卡片拖到分类、拖拽排序在 2.0.0 里没反应。2.0.1 改为 Tauri 版用 Pointer Events 自绘拖影实现以上三种拖拽（Electron 旧版仍走原生 HTML5 拖放），拖到时间线会按落点位置/轨道添加片段并弹提示，双击卡片添加照常可用。
+
+## 功能特性（v2.0.1，沿用并包含 v1.3.0 全部能力）
 
 ### 剪辑核心
 - **多轨时间线**：V2 / V1 视频轨 + A1 / A2 音频轨；拖拽移动、边缘裁剪、分割（`Ctrl+K`）、复制（`Ctrl+D`）、波纹删除、分离音频、定格、磁吸对齐、缩放（`+` / `-`）
@@ -54,10 +58,10 @@
 
 ## 下载与使用
 
-到 Releases 页面下载 v2.0.0 的两个免安装绿色压缩包，按需二选一：
+到 Releases 页面下载 v2.0.1 的两个免安装绿色压缩包，按需二选一：
 
-- **离线版（推荐大多数人）**：`Editroom-Windows-x64-Offline-v2.0.0.zip`（210.43MB）→ 解压后双击文件夹里的 `Editroom.exe`
-- **在线版（小体积 / 自带语音 API）**：`Editroom-Windows-x64-Online-v2.0.0.zip`（81.86MB）→ 解压后双击 `Editroom.exe`，首次用自动字幕时在顶部「字幕」→「云端语音识别设置」填接口地址、模型名和 API Key
+- **离线版（推荐大多数人）**：`Editroom-Windows-x64-Offline-v2.0.1.zip`（210.43MB）→ 解压后双击文件夹里的 `Editroom.exe`
+- **在线版（小体积 / 自带语音 API）**：`Editroom-Windows-x64-Online-v2.0.1.zip`（81.86MB）→ 解压后双击 `Editroom.exe`，首次用自动字幕时在顶部「字幕」→「云端语音识别设置」填接口地址、模型名和 API Key
 
 历史版本：v1.3.0 的 Electron 包 `Editroom-Windows-x64.zip`（363.77MB）仍保留在 Releases。
 
@@ -72,7 +76,7 @@
 
 ---
 
-## 从源码构建（v2.0.0 · Tauri 2 + Rust）
+## 从源码构建（v2.0.1 · Tauri 2 + Rust）
 
 需要 **Rust 1.80+（stable，MSVC 工具链 + Visual Studio Build Tools C++）**；运行界面逻辑和 `render-core.js` 生成脚本时还需要 **Node.js 20+（64 位）**。要打包 Electron 旧版 v1.3 时才需要 `npm install`。
 
@@ -94,7 +98,7 @@ cargo build --release --features online  # 在线版（--features online）
 编译完成后按下面结构放好外部二进制即可绿色运行：
 
 ```
-Editroom-Offline-v2.0.0\        Editroom-Online-v2.0.0\
+Editroom-Offline-v2.0.1\        Editroom-Online-v2.0.1\
 ├── Editroom.exe                ├── Editroom.exe
 ├── bin\ffmpeg.exe              ├── bin\ffmpeg.exe
 ├── bin\ffprobe.exe             ├── bin\ffprobe.exe
@@ -114,7 +118,7 @@ Editroom-Offline-v2.0.0\        Editroom-Online-v2.0.0\
 
 开发模式运行（不打包）：`src-tauri\target\debug\editroom.exe` 会从自身目录向上查找 `bin\` 和 `../tools/whisper\`，所以直接在仓库里 `cargo run` 也能用。
 
-> 旧的 Electron v1.3 打包脚本（`npm run package`，@electron/packager）仍保留在仓库里作为历史参考，v2.0.0 发行包不再使用 Electron。
+> 旧的 Electron v1.3 打包脚本（`npm run package`，@electron/packager）仍保留在仓库里作为历史参考，v2.0.1 发行包不再使用 Electron。
 
 ---
 
@@ -154,11 +158,11 @@ Start-Process .\Editroom.exe -WorkingDirectory . -Wait
 
 ```
 editroom-win\
-├── package.json                 # 版本 2.0.0；保留 Electron 旧版脚本与测试依赖
+├── package.json                 # 版本 2.0.1；保留 Electron 旧版脚本与测试依赖
 ├── assets\                      # Electron 旧版图标（二进制，仓库中省略）
 ├── bin\                         # 内置 ffmpeg.exe / ffprobe.exe（二进制，仓库中省略）
 ├── docs\
-│   └── 使用说明.md               # 完整使用说明（v2.0.0）
+│   └── 使用说明.md               # 完整使用说明（v2.0.1）
 ├── scripts\
 │   ├── gen-render-core.js       # 从 src/main/render.js 生成 render-core.js
 │   ├── tauri-e2e-offline.js     # Tauri 离线版功能回归脚本
@@ -166,8 +170,8 @@ editroom-win\
 │   ├── tauri-e2e-mock-asr.js    # 本地 mock 云端 ASR（测试用）
 │   ├── build.js                 # 【旧】@electron/packager 打包脚本（v1.3）
 │   └── test-*.js                # 模块/导出/转场/对齐回归（Node）
-├── src-tauri\                   # ★ v2.0.0 Tauri 2 / Rust 后端
-│   ├── Cargo.toml               # 单 crate editroom 2.0.0，feature `online`
+├── src-tauri\                   # ★ v2.0.1 Tauri 2 / Rust 后端
+│   ├── Cargo.toml               # 单 crate editroom 2.0.1，feature `online`
 │   ├── tauri.conf.json          # 窗口（无边框自绘标题栏）/ frontendDist ../src / 图标
 │   ├── capabilities\default.json
 │   ├── icons\                   # 应用图标（PNG 32/128/256/512 + icon.ico）

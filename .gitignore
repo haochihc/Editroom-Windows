@@ -1,0 +1,21 @@
+# 依赖与构建产物
+node_modules/
+build/
+dist/
+outputs/
+*.tgz
+
+# 体积大的二进制运行时 / 图标（按 README 指引自行准备）
+bin/
+assets/icon.ico
+assets/icon.png
+
+# 测试 / 调试产物与本地参考资料
+fixtures/
+test-output/
+upstream/
+debug.log
+*.log
+
+# 本机工作文档（含个人本机路径，不公开）
+PROJECT_HANDOFF.md

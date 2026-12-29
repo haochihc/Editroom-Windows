@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:;" />
+  <title>Editroom</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部栏 -->
+    <header id="topbar">
+      <div class="tb-left">
+        <div class="brand">
+          <span class="brand-logo" data-icon="logo"></span>
+          <span class="brand-name">Editroom</span>
+          <span class="brand-tag">WINDOWS</span>
+        </div>
+        <button id="btnProjectMenu" class="tb-project" title="项目菜单">
+          <span id="projectTitle">未命名项目</span>
+          <span class="ico" data-icon="chevronDown"></span>
+        </button>
+        <span id="saveBadge" class="save-badge">已保存</span>
+      </div>
+      <div class="tb-right">
+        <button class="tb-icon" id="btnUndo" title="撤销  Ctrl+Z"><span class="ico" data-icon="undo"></span></button>
+        <button class="tb-icon" id="btnRedo" title="重做  Ctrl+Shift+Z"><span class="ico" data-icon="redo"></span></button>
+        <span class="tb-sep"></span>
+        <button class="tb-btn" id="btnOpen" title="打开项目  Ctrl+O">打开</button>
+        <button class="tb-btn" id="btnSave" title="保存项目  Ctrl+S">保存</button>
+        <button class="tb-btn" id="btnImport" title="导入媒体  Ctrl+I">
+          <span class="ico" data-icon="import"></span>导入素材
+        </button>
+        <button class="tb-btn" id="btnCaptions" title="自动字幕：本地离线语音识别生成字幕，可搜索对白"><span class="ico" data-icon="text"></span>字幕</button>
+        <button class="tb-btn" id="btnMagic" title="AI 剪辑：说一句话自动剪"><span class="ico" data-icon="sparkle"></span>AI 剪辑</button>
+        <button class="tb-btn primary" id="btnExport" title="导出视频  Ctrl+E">
+          <span class="ico" data-icon="export"></span>导出
+        </button>
+        <button class="tb-icon" id="btnHelp" title="快捷键与关于"><span class="ico" data-icon="help"></span></button>
+      </div>
+      <div id="projectMenu" class="menu hidden"></div>
+    </header>
+
+    <!-- 主工作区 -->
+    <main id="workspace">
+      <!-- 左侧媒体库 -->
+      <aside id="library">
+        <div class="panel-head">
+          <span class="ph-en">MEDIA</span><span class="ph-zh">媒体库</span>
+          <span class="spacer"></span>
+          <button id="btnImport2" class="icon-btn" title="导入媒体  Ctrl+I"><span class="ico" data-icon="plus"></span></button>
+        </div>
+        <div class="lib-search">
+          <span class="ico" data-icon="search"></span>
+          <input id="libSearch" type="text" placeholder="搜索素材或对白" spellcheck="false" />
+        </div>
+        <div id="libSearchResults" class="lib-search-results hidden"></div>
+        <div id="libCats" class="lib-cats"></div>
+        <div id="libGrid" class="lib-grid"></div>
+        <div id="libEmpty" class="lib-empty">
+          <div class="lib-empty-art"><span class="ico" data-icon="video"></span></div>
+          <div class="lib-empty-title">还没有素材</div>
+          <div class="lib-empty-text">把视频、音频或图片<br/>拖到这里开始</div>
+          <button class="btn accent" id="btnImportEmpty"><span class="ico" data-icon="import"></span>导入媒体</button>
+        </div>
+        <div class="lib-adders">
+          <button id="btnAddText" class="adder"><span class="ico" data-icon="text"></span>添加文本</button>
+          <button id="btnAddSolid" class="adder"><span class="ico" data-icon="square"></span>添加纯色</button>
+        </div>
+      </aside>
+
+      <!-- 中间预览 -->
+      <section id="center">
+        <div id="viewer">
+          <div id="stageWrap">
+            <div id="stageBox">
+              <div id="stage"></div>
+            </div>
+            <div id="stageEmpty" class="stage-empty">
+              <div class="se-logo"><span class="ico" data-icon="logo"></span></div>
+              <div class="se-title">把素材拖进来，开始剪辑</div>
+              <div class="se-text">视频、音频、图片都可以 · 本地处理，不上传</div>
+              <div class="se-actions">
+                <button class="btn accent" id="btnImportStage"><span class="ico" data-icon="import"></span>导入素材</button>
+                <button class="btn" id="btnTextStage"><span class="ico" data-icon="text"></span>添加标题</button>
+              </div>
+            </div>
+            <div id="dropOverlay" class="drop-overlay hidden"><div><span class="ico" data-icon="import"></span><b>松开导入素材</b></div></div>
+          </div>
+          <div id="scopesPanel" class="scopes-panel hidden">
+            <div class="scopes-head">
+              <span class="scopes-title">示波器</span>
+              <div class="scopes-tabs">
+                <button class="scopes-tab active" data-scope="wave">波形</button>
+                <button class="scopes-tab" data-scope="parade">RGB</button>
+                <button class="scopes-tab" data-scope="vector">矢量</button>
+              </div>
+              <button class="scopes-close" id="scopesClose" title="关闭示波器">×</button>
+            </div>
+            <canvas id="scopesCanvas" width="280" height="170"></canvas>
+          </div>
+        </div>
+        <div id="transport">
+          <div class="tc">
+            <span id="tcCurrent">00:00:00:00</span>
+            <span class="tc-sep">/</span>
+            <span id="tcTotal" class="tc-total">00:00:00:00</span>
+          </div>
+          <div class="tp-buttons">
+            <button class="tp-btn" id="btnStart" title="回到开头  Home"><span class="ico" data-icon="skipStart"></span></button>
+            <button class="tp-btn" id="btnPrevFrame" title="上一帧  ←"><span class="ico" data-icon="prevFrame"></span></button>
+            <button class="tp-play" id="btnPlay" title="播放 / 暂停  空格"><span class="ico" data-icon="play"></span></button>
+            <button class="tp-btn" id="btnNextFrame" title="下一帧  →"><span class="ico" data-icon="nextFrame"></span></button>
+            <button class="tp-btn" id="btnEnd" title="跳到结尾  End"><span class="ico" data-icon="skipEnd"></span></button>
+          </div>
+          <div class="tp-right">
+            <span class="pv-stats" id="pvStats" title="实时预览帧率 / 丢帧">—</span>
+            <button class="tp-text-btn" id="btnPvQuality" title="预览渲染分辨率：点击切换 完整（原始像素）/ 1/2 / 1/4">预览 原始</button>
+            <button class="tp-toggle" id="btnScopes" title="视频示波器：波形图 / RGB 分量图 / 矢量图"><span class="ico" data-icon="sliders"></span></button>
+            <button class="tp-toggle" id="btnLoop" title="循环播放"><span class="ico" data-icon="loop"></span></button>
+            <button class="tp-text-btn" id="btnFitView" title="适应窗口">适应</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧检查器 -->
+      <aside id="inspector">
+        <div id="inspectorHead" class="panel-head">
+          <span class="ph-en">INSPECTOR</span><span class="ph-zh">属性</span>
+        </div>
+        <div id="inspectorBody"></div>
+      </aside>
+    </main>
+
+    <!-- 底部时间线 -->
+    <section id="timelinePanel">
+      <div id="tlToolbar">
+        <div class="tl-tools">
+          <button class="tool-btn active" id="toolSelect" data-tool="select" title="选择工具  V"><span class="ico" data-icon="cursor"></span></button>
+          <button class="tool-btn" id="toolRazor" data-tool="razor" title="剃刀工具  C"><span class="ico" data-icon="razor"></span></button>
+          <span class="tl-divider"></span>
+          <button id="btnSplit" class="tool-wide" title="在播放头处分割  S / Ctrl+K"><span class="ico" data-icon="split"></span>分割</button>
+          <button id="btnDelete" class="tool-wide" title="删除所选片段  Delete"><span class="ico" data-icon="trash"></span>删除</button>
+          <button id="btnRippleDelete" class="tool-wide" title="波纹删除（后面片段自动前移）  Shift+Delete"><span class="ico" data-icon="ripple"></span>波纹删除</button>
+          <button id="btnDuplicate" class="tool-wide" title="复制所选片段  Ctrl+D"><span class="ico" data-icon="copy"></span>复制</button>
+          <button id="btnDetach" class="tool-wide" title="把所选视频的声音分离到音频轨"><span class="ico" data-icon="detach"></span>分离音频</button>
+          <button id="btnFreeze" class="tool-wide" title="在播放头处把当前画面定格 2 秒"><span class="ico" data-icon="freeze"></span>定格</button>
+          <span class="tl-divider"></span>
+          <button id="btnSnap" class="tool-toggle active" title="磁吸吸附  (开/关)"><span class="ico" data-icon="magnet"></span>磁吸</button>
+          <button id="btnFollow" class="tool-toggle active" title="操作跟随：添加素材/文字、分割、复制、拖放等操作后，自动把播放头、预览和时间线滚动移到生效位置"><span class="ico" data-icon="locate"></span>跟随</button>
+        </div>
+        <div class="tl-zoom">
+          <button class="zoom-btn" id="btnZoomOut" title="缩小时间线  -"><span class="ico" data-icon="minus"></span></button>
+          <input id="zoomRange" type="range" min="0" max="100" value="35" title="时间线缩放" />
+          <button class="zoom-btn" id="btnZoomIn" title="放大时间线  +"><span class="ico" data-icon="plus"></span></button>
+          <button class="tool-toggle" id="btnZoomFit" title="让整个项目适应时间线宽度  F">适应</button>
+        </div>
+      </div>
+      <div id="tlBody">
+        <div id="tlHeaders">
+          <div class="ruler-spacer"></div>
+          <div id="tlHeadersScroll">
+            <div id="tlHeaderRows"></div>
+            <div class="tl-add-row">
+              <button id="btnAddVideoTrack" title="添加视频轨"><span class="ico" data-icon="plus" data-size="11"></span>V</button>
+              <button id="btnAddAudioTrack" title="添加音频轨"><span class="ico" data-icon="plus" data-size="11"></span>A</button>
+            </div>
+          </div>
+        </div>
+        <div id="tlScroll">
+          <div id="tlContent">
+            <div id="ruler"><canvas id="rulerCanvas"></canvas></div>
+            <div id="lanes"></div>
+            <div id="playhead"><div class="ph-hit" title="拖动播放头"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot"></div>
+  <input id="fileInputFallback" type="file" multiple class="hidden" />
+
+  <script src="../shared/captions.js"></script>
+  <script src="../shared/transitions.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/scopes.js"></script>
+  <script src="js/ui-kit.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/inspector.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/captions.js"></script>
+  <script src="js/magic.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

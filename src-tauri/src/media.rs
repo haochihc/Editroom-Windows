@@ -1,9 +1,13 @@
 //! 媒体探测：ffprobe 元数据 + ffmpeg 缩略图 / 胶片条 / 波形图（对应原 src/main/media.js）
-use crate::util::{args, md5_hex, now_ms, run_cmd};
+use crate::util::{args, md5_hex, run_cmd};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct Tools {
     pub ffmpeg: PathBuf,
@@ -303,29 +307,52 @@ pub fn inspect_file(
     let key_src = format!("{}|{}|{}", abs.to_string_lossy(), st.len(), mtime_ms);
     let key: String = md5_hex(&key_src).chars().take(16).collect();
     let info = probe_file(&tools.ffprobe, &abs)?;
-    let cache = |suffix: &str| cache_dir.join(format!("{}_{}", key, suffix));
-
-    let mut thumb: Option<PathBuf> = None;
-    let mut strip: Option<PathBuf> = None;
-    let mut wave: Option<PathBuf> = None;
-    if info.kind == "video" || info.kind == "image" {
-        let t = cache("thumb.jpg");
-        if make_thumb(&tools.ffmpeg, &abs, &t, &info.kind, info.duration) {
-            thumb = Some(t);
-        }
-    }
-    if info.kind == "video" {
-        let sp = cache("strip.jpg");
-        if make_strip(&tools.ffmpeg, &abs, &sp, &info.kind, info.duration) {
-            strip = Some(sp);
-        }
-    }
-    if info.has_audio {
-        let w = cache("wave.png");
-        if make_waveform(&tools.ffmpeg, &abs, &w, info.duration) {
-            wave = Some(w);
-        }
-    }
+    let cache_path = |suffix: &str| cache_dir.join(format!("{}_{}", key, suffix));
+    let want_thumb = info.kind == "video" || info.kind == "image";
+    let want_strip = info.kind == "video";
+    let want_wave = info.has_audio;
+    let thumb_kind = info.kind.clone();
+    let duration = info.duration;
+    let abs_ref = &abs;
+    let (thumb, strip, wave) = std::thread::scope(|scope| {
+        let th = want_thumb.then(|| {
+            let p = cache_path("thumb.jpg");
+            let out = p.clone();
+            scope.spawn(move || {
+                if make_thumb(&tools.ffmpeg, abs_ref, &p, &thumb_kind, duration) {
+                    Some(out)
+                } else {
+                    None
+                }
+            })
+        });
+        let sp = want_strip.then(|| {
+            let p = cache_path("strip.jpg");
+            let out = p.clone();
+            scope.spawn(move || {
+                if make_strip(&tools.ffmpeg, abs_ref, &p, "video", duration) {
+                    Some(out)
+                } else {
+                    None
+                }
+            })
+        });
+        let wv = want_wave.then(|| {
+            let p = cache_path("wave.png");
+            let out = p.clone();
+            scope.spawn(move || {
+                if make_waveform(&tools.ffmpeg, abs_ref, &p, duration) {
+                    Some(out)
+                } else {
+                    None
+                }
+            })
+        });
+        let join = |h: Option<std::thread::ScopedJoinHandle<'_, Option<PathBuf>>>| {
+            h.and_then(|x| x.join().ok()).flatten()
+        };
+        (join(th), join(sp), join(wv))
+    });
     let strip_path = strip.clone().or_else(|| thumb.clone());
     Ok(json!({
         "id": key,
@@ -348,27 +375,59 @@ pub fn inspect_file(
     }))
 }
 
-pub fn inspect_files(tools: &Tools, cache_dir: &Path, media_base: &str, files: &[String]) -> Vec<Value> {
-    let mut out = Vec::new();
-    for f in files {
-        match inspect_file(tools, cache_dir, media_base, Path::new(f)) {
-            Ok(v) => out.push(v),
-            Err(e) => {
-                let abs = abs_path(f);
-                let name = abs
-                    .file_name()
-                    .map(|x| x.to_string_lossy().to_string())
-                    .unwrap_or_else(|| f.clone());
-                out.push(json!({
-                    "path": abs.to_string_lossy(),
-                    "name": name,
-                    "error": e,
-                    "kind": "unknown",
-                }));
-            }
+fn inspect_one(tools: &Tools, cache_dir: &Path, media_base: &str, f: &str) -> Value {
+    match inspect_file(tools, cache_dir, media_base, Path::new(f)) {
+        Ok(v) => v,
+        Err(e) => {
+            let abs = abs_path(f);
+            let name = abs
+                .file_name()
+                .map(|x| x.to_string_lossy().to_string())
+                .unwrap_or_else(|| f.to_string());
+            json!({
+                "path": abs.to_string_lossy(),
+                "name": name,
+                "error": e,
+                "kind": "unknown",
+            })
         }
     }
-    out
+}
+
+/// 批量探测：按文件并行（每个文件内部缩略图/胶片条/波形也已并行），保持输入顺序。
+pub fn inspect_files(tools: &Tools, cache_dir: &Path, media_base: &str, files: &[String]) -> Vec<Value> {
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
+    // 每个文件内部最多 3 个 ffmpeg 并行；批量再并发时按核数收敛，避免把 CPU 挤爆
+    let workers = files.len().min((cores / 2).max(1).min(4));
+    if workers <= 1 {
+        return files
+            .iter()
+            .map(|f| inspect_one(tools, cache_dir, media_base, f))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(usize, Value)>> = Mutex::new(Vec::with_capacity(files.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= files.len() {
+                    break;
+                }
+                let v = inspect_one(tools, cache_dir, media_base, &files[i]);
+                let mut guard = results.lock().unwrap_or_else(|e| e.into_inner());
+                guard.push((i, v));
+            });
+        }
+    });
+    let mut pairs = results.into_inner().unwrap_or_else(|e| e.into_inner());
+    pairs.sort_by_key(|(i, _)| *i);
+    pairs.into_iter().map(|(_, v)| v).collect()
 }
 
 pub fn extract_frame(
@@ -380,38 +439,62 @@ pub fn extract_frame(
 ) -> Result<PathBuf, String> {
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
     let abs = abs_path(file_path);
+    let st = fs::metadata(&abs).map_err(|_| "源文件不存在".to_string())?;
+    let mtime_ms = st
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let t = time.max(0.0);
+    let w = width.max(0.0);
+    // 确定性缓存键：同素材同时间点同宽度复用同一个文件，不再每次新建导致缓存无限膨胀
     let key_src = format!(
-        "{}|{}|{}|{}",
+        "{}|{:.3}|{:.1}|{}|{}",
         abs.to_string_lossy(),
-        time,
-        width,
-        now_ms()
+        t,
+        w,
+        st.len(),
+        mtime_ms
     );
-    let key: String = md5_hex(&key_src).chars().take(12).collect();
+    let key: String = md5_hex(&key_src).chars().take(16).collect();
     let out = cache_dir.join(format!("frame_{}.jpg", key));
+    if non_empty_file(&out) {
+        return Ok(out);
+    }
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = cache_dir.join(format!("frame_{}.tmp{}-{}.jpg", key, std::process::id(), seq));
     let mut a: Vec<String> = vec![
         "-y".into(),
         "-hide_banner".into(),
         "-loglevel".into(),
         "error".into(),
         "-ss".into(),
-        format!("{}", time.max(0.0)),
+        format!("{}", t),
         "-i".into(),
         abs.to_string_lossy().to_string(),
         "-frames:v".into(),
         "1".into(),
     ];
-    if width > 0.0 {
+    if w > 0.0 {
         a.push("-vf".into());
-        a.push(format!("scale={}:-2", width.round()));
+        a.push(format!("scale={}:-2", w.round()));
     }
     a.push("-q:v".into());
     a.push("2".into());
-    a.push(out.to_string_lossy().to_string());
+    a.push(tmp.to_string_lossy().to_string());
     let r = run_cmd(&tools.ffmpeg, &a, 30000);
-    if r.code != 0 || !out.exists() {
+    if r.code != 0 || !non_empty_file(&tmp) {
+        let _ = fs::remove_file(&tmp);
         let tail = r.stderr.trim().lines().last().unwrap_or("").to_string();
         return Err(format!("提取画面失败：{}", tail));
+    }
+    if fs::rename(&tmp, &out).is_err() {
+        let _ = fs::remove_file(&out);
+        if let Err(e) = fs::rename(&tmp, &out) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("保存画面失败：{}", e));
+        }
     }
     Ok(out)
 }
@@ -483,13 +566,16 @@ pub fn reverse_media(
     }
     a.push("-movflags".into());
     a.push("+faststart".into());
-    a.push(out_path.to_string_lossy().to_string());
+    // 先写临时文件再原子改名：中途被杀/断电不会留下看似完成的半截视频被当成缓存复用
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = cache.join(format!("{}.tmp{}-{}.mp4", key, std::process::id(), seq));
+    a.push(tmp_path.to_string_lossy().to_string());
     let r = run_cmd(&tools.ffmpeg, &a, 180000);
     let ok = r.code == 0
-        && out_path.exists()
-        && fs::metadata(&out_path).map(|m| m.len() >= 1000).unwrap_or(false);
+        && tmp_path.exists()
+        && fs::metadata(&tmp_path).map(|m| m.len() >= 1000).unwrap_or(false);
     if !ok {
-        let _ = fs::remove_file(&out_path);
+        let _ = fs::remove_file(&tmp_path);
         let lines: Vec<&str> = r.stderr.lines().collect();
         let tail: String = lines
             .iter()
@@ -503,6 +589,13 @@ pub fn reverse_media(
             "ok": false,
             "error": format!("ffmpeg 倒放失败：{}", tail.chars().take(240).collect::<String>()),
         }));
+    }
+    if fs::rename(&tmp_path, &out_path).is_err() {
+        let _ = fs::remove_file(&out_path);
+        if let Err(e) = fs::rename(&tmp_path, &out_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Ok(json!({"ok": false, "error": format!("保存倒放缓存失败：{}", e)}));
+        }
     }
     Ok(json!({"ok": true, "path": out_path.to_string_lossy(), "cached": false}))
 }

@@ -731,8 +731,8 @@ pub fn run() {
                 });
             let cache_dir = data_dir.join("cache");
             let _ = fs::create_dir_all(&data_dir);
-            let port = server::start_media_server().map_err(|e| format!("本地媒体服务启动失败：{}", e))?;
-            let media_base = format!("http://127.0.0.1:{}", port);
+            let (port, token) = server::start_media_server(&cache_dir).map_err(|e| format!("本地媒体服务启动失败：{}", e))?;
+            let media_base = format!("http://127.0.0.1:{}/{}", port, token);
             let ffmpeg = find_tool(&exe_dir, "ffmpeg.exe");
             let ffprobe = find_tool(&exe_dir, "ffprobe.exe");
             let whisper_dir = find_whisper_dir(&exe_dir);

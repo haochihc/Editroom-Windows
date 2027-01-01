@@ -1,20 +1,13 @@
 {
   "name": "editroom-windows",
   "productName": "Editroom",
-  "version": "2.0.1",
-  "description": "Editroom for Windows v2.0.0 — Tauri (Rust) 壳重制版，轻量本地视频剪辑器（离线版 / 在线版）",
-  "main": "src/main/main.js",
+  "version": "2.0.2",
+  "description": "Editroom for Windows v2.0.2 — Tauri (Rust) 壳重制版，轻量本地视频剪辑器（离线版 / 在线版）",
   "author": "Editroom Windows",
   "license": "MIT",
   "private": true,
   "scripts": {
-    "start": "electron .",
     "test:export": "node scripts/test-export.js",
-    "test:features": "node scripts/test-features.js",
-    "package": "node scripts/build.js"
-  },
-  "devDependencies": {
-    "@electron/packager": "^20.3.1",
-    "electron": "^45.8.2"
+    "test:features": "node scripts/test-features.js"
   }
 }

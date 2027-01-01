@@ -6,13 +6,19 @@ const OUT = 'E:\\豆包的文件夹\\work_editroom\\test-output\\';
 try {
   const info = await window.api.info();
   out.details.info = info;
-  out.checks.infoOk = !!info && info.variant === 'offline' && info.asrMode === 'local' && !!info.mediaBase && /ffmpeg\.exe$/i.test(info.ffmpeg || '');
+  out.checks.infoOk = !!info && info.variant === 'offline' && info.asrMode === 'local' && !!info.mediaBase && /ffmpeg\.exe$/i.test(info.ffmpeg || '') && /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32,}$/.test(info.mediaBase || '');
 
   // 1) 媒体探测 + 缩略图/胶片条/波形
   const media = await window.api.probeMedia([FX + 'clipA.mp4', FX + 'clipB.mp4', FX + 'imgY.png', FX + 'music.wav', FX + 'speech.mp4']);
   out.details.media = media.map((m) => ({ name: m.name, kind: m.kind, duration: m.duration, hasAudio: m.hasAudio, hasVideo: m.hasVideo, thumbnail: !!m.thumbnail, strip: !!m.strip, waveform: !!m.waveform, error: m.error || null }));
   out.checks.probeAll = media.length === 5 && media.every((m) => !m.error);
-  out.checks.probeKinds = media[0].kind === 'video' && media[2].kind === 'image' && media[3].kind === 'audio' && !!media[0].thumbnail && !!media[0].strip && !!media[3].waveform && !!media[4].waveform;
+  out.checks.probeKinds = media[0].kind === 'video' && media[2].kind === 'image' && media[3].kind === 'audio' && !!media[0].thumbnail && !!media[0].strip && !!media[3].waveform && !!media[4].waveform && media[0].thumbnail.indexOf(info.mediaBase + '/f/') === 0;
+
+  // 1.1) 定格画面缓存：同素材同时间点重复截取必须复用同一个文件
+  const f1 = await window.api.extractFrame(FX + 'clipA.mp4', 1.0, 320);
+  const f2 = await window.api.extractFrame(FX + 'clipA.mp4', 1.0, 320);
+  out.details.frameCache = { p1: f1.path, p2: f2.path };
+  out.checks.frameCacheStable = !f1.error && !f2.error && !!f1.path && f1.path === f2.path && f1.kind === 'image';
   const rThumb = await new Promise((resolve) => { const img = new Image(); img.onload = () => resolve({ ok: true, w: img.naturalWidth, h: img.naturalHeight }); img.onerror = () => resolve({ ok: false }); img.src = media[0].thumbnail; });
   out.details.thumbImg = rThumb;
   out.checks.thumbFetch = rThumb.ok && rThumb.w > 0;

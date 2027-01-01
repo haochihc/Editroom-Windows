@@ -20,8 +20,13 @@ pub struct CmdOut {
     pub stderr: String,
 }
 
-/// 运行命令并收集 stdout/stderr；超时杀掉进程。windows 下隐藏控制台窗口。
-pub fn run_cmd(cmd: &Path, args: &[String], timeout_ms: u64) -> CmdOut {
+/// 运行命令并收集 stdout/stderr；超时或 cancel() 返回 true 时杀掉进程。windows 下隐藏控制台窗口。
+pub fn run_cmd_cancellable(
+    cmd: &Path,
+    args: &[String],
+    timeout_ms: u64,
+    cancel: &dyn Fn() -> bool,
+) -> CmdOut {
     let mut c = Command::new(cmd);
     c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -58,7 +63,8 @@ pub fn run_cmd(cmd: &Path, args: &[String], timeout_ms: u64) -> CmdOut {
         s
     });
     let start = Instant::now();
-    let mut code = -1i32;
+    let code: i32;
+    let mut cancelled = false;
     loop {
         match child.try_wait() {
             Ok(Some(st)) => {
@@ -66,13 +72,29 @@ pub fn run_cmd(cmd: &Path, args: &[String], timeout_ms: u64) -> CmdOut {
                 break;
             }
             Ok(None) => {
+                if cancel() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    code = -1;
+                    cancelled = true;
+                    break;
+                }
                 if start.elapsed().as_millis() as u64 > timeout_ms {
                     let _ = child.kill();
                     let _ = child.wait();
                     code = -1;
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(15));
+                // 自适应轮询：短命令（ffprobe/缩略图）最快 1ms 响应，长任务逐步降到 15ms 省 CPU
+                let elapsed = start.elapsed();
+                let nap = if elapsed < Duration::from_millis(120) {
+                    1
+                } else if elapsed < Duration::from_secs(1) {
+                    5
+                } else {
+                    15
+                };
+                std::thread::sleep(Duration::from_millis(nap));
             }
             Err(_) => {
                 code = -1;
@@ -82,14 +104,16 @@ pub fn run_cmd(cmd: &Path, args: &[String], timeout_ms: u64) -> CmdOut {
     }
     let stdout = t_out.join().unwrap_or_default();
     let mut stderr = t_err.join().unwrap_or_default();
-    if code == -1 && stderr.is_empty() {
+    if cancelled && stderr.is_empty() {
+        stderr = "已取消".to_string();
+    } else if code == -1 && stderr.is_empty() {
         stderr = "命令执行超时或被终止".to_string();
     }
     CmdOut { code, stdout, stderr }
 }
 
-pub fn s(v: &str) -> String {
-    v.to_string()
+pub fn run_cmd(cmd: &Path, args: &[String], timeout_ms: u64) -> CmdOut {
+    run_cmd_cancellable(cmd, args, timeout_ms, &|| false)
 }
 
 pub fn args(list: &[&str]) -> Vec<String> {

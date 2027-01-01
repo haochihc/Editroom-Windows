@@ -6,11 +6,14 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 
 pub const RUNTIME_VERSION: &str = "whisper.cpp-v1.7.6+ggml-base";
+
+static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+static WORK_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct AsrTask {
     pub cancelled: AtomicBool,
@@ -120,7 +123,87 @@ pub fn local_asr_available(whisper_dir: &Path) -> bool {
         && whisper_dir.join("models").join("ggml-base.bin").exists()
 }
 
+fn copy_atomic(src: &Path, dst: &Path) -> Result<(), String> {
+    if let (Ok(a), Ok(b)) = (fs::metadata(src), fs::metadata(dst)) {
+        if a.len() == b.len() {
+            return Ok(());
+        }
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dst.with_file_name(format!(
+        "{}.tmp{}-{}",
+        dst.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(),
+        std::process::id(),
+        seq
+    ));
+    fs::copy(src, &tmp).map_err(|e| format!("复制 {} 失败：{}", src.display(), e))?;
+    if dst.exists() {
+        if let Ok(md) = fs::metadata(dst) {
+            let mut perms = md.permissions();
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(dst, perms);
+        }
+        let _ = fs::remove_file(dst);
+    }
+    if let Err(e) = fs::rename(&tmp, dst) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("替换 {} 失败：{}", dst.display(), e));
+    }
+    Ok(())
+}
+
+fn runtime_files(rt: &Path, bin_dir: &Path, model_src: &Path) -> bool {
+    let cli = bin_dir.join("whisper-cli.exe");
+    let same_size = |src: &Path, dst: &Path| -> bool {
+        match (fs::metadata(src), fs::metadata(dst)) {
+            (Ok(a), Ok(b)) => a.len() == b.len(),
+            _ => false,
+        }
+    };
+    if !same_size(&cli, &rt.join("whisper-cli.exe")) {
+        return false;
+    }
+    if !same_size(model_src, &rt.join("ggml-base.bin")) {
+        return false;
+    }
+    // 逐个核对 bin 目录下的 DLL：只靠 marker + exe 判断时，DLL 丢失或被杀软隔离会一直启动失败
+    let mut need_whisper_dll = false;
+    if let Ok(entries) = fs::read_dir(bin_dir) {
+        for ent in entries.flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".dll") {
+                if lower.starts_with("whisper") {
+                    need_whisper_dll = true;
+                }
+                if !same_size(&ent.path(), &rt.join(&name)) {
+                    return false;
+                }
+            }
+        }
+    }
+    if need_whisper_dll && !read_dir_has_dll(rt, "whisper") {
+        return false;
+    }
+    true
+}
+
+fn read_dir_has_dll(dir: &Path, prefix: &str) -> bool {
+    fs::read_dir(dir)
+        .map(|it| {
+            it.flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+                n.starts_with(prefix) && n.ends_with(".dll")
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn ensure_runtime(whisper_dir: &Path) -> Result<PathBuf, String> {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let rt = public_root();
     fs::create_dir_all(&rt).map_err(|e| e.to_string())?;
     let bin_dir = runtime_bin_dir(whisper_dir);
@@ -128,48 +211,39 @@ fn ensure_runtime(whisper_dir: &Path) -> Result<PathBuf, String> {
     if !model_src.exists() {
         return Err(format!("缺少语音识别模型（{}）", model_src.display()));
     }
+    let cli_src = bin_dir.join("whisper-cli.exe");
+    if !cli_src.exists() {
+        return Err(format!("缺少语音识别程序（{}）", cli_src.display()));
+    }
     let marker = rt.join(".ready.json");
-    let ready_ok = fs::read_to_string(&marker)
+    let marker_ok = fs::read_to_string(&marker)
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .map(|v| v["version"].as_str() == Some(RUNTIME_VERSION))
-        .unwrap_or(false)
-        && rt.join("whisper-cli.exe").exists()
-        && rt.join("ggml-base.bin").exists();
-    if !ready_ok {
-        if let Ok(entries) = fs::read_dir(&bin_dir) {
-            for ent in entries.flatten() {
-                let name = ent.file_name().to_string_lossy().to_string();
-                let lower = name.to_ascii_lowercase();
-                if lower == "whisper-cli.exe" || lower.ends_with(".dll") {
-                    let src = ent.path();
-                    let dst = rt.join(&name);
-                    let same = dst.exists()
-                        && fs::metadata(&dst).map(|m| m.len()).ok()
-                            == fs::metadata(&src).map(|m| m.len()).ok();
-                    if !same {
-                        let _ = fs::copy(&src, &dst);
-                    }
-                    if let Ok(md) = fs::metadata(&dst) {
-                        let mut perms = md.permissions();
-                        perms.set_readonly(false);
-                        let _ = fs::set_permissions(&dst, perms);
-                    }
-                }
+        .unwrap_or(false);
+    // 除版本号外逐文件比对大小，任何 DLL/模型缺失或损坏都会触发自愈重拷
+    if marker_ok && runtime_files(&rt, &bin_dir, &model_src) {
+        return Ok(rt);
+    }
+    copy_atomic(&cli_src, &rt.join("whisper-cli.exe"))?;
+    if let Ok(entries) = fs::read_dir(&bin_dir) {
+        for ent in entries.flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            if name.to_ascii_lowercase().ends_with(".dll") {
+                copy_atomic(&ent.path(), &rt.join(&name))?;
             }
         }
-        let model_dst = rt.join("ggml-base.bin");
-        let same = model_dst.exists()
-            && fs::metadata(&model_dst).map(|m| m.len()).ok()
-                == fs::metadata(&model_src).map(|m| m.len()).ok();
-        if !same {
-            fs::copy(&model_src, &model_dst).map_err(|e| format!("复制语音模型失败：{}", e))?;
-        }
-        let _ = fs::write(
-            &marker,
-            serde_json::to_string(&json!({"version": RUNTIME_VERSION, "at": crate::util::now_ms()})).unwrap_or_default(),
-        );
     }
+    copy_atomic(&model_src, &rt.join("ggml-base.bin"))?;
+    if !runtime_files(&rt, &bin_dir, &model_src) {
+        return Err("语音识别运行时不完整，请检查程序目录下的 whisper 文件是否被杀毒软件隔离".to_string());
+    }
+    let marker_text =
+        serde_json::to_string(&json!({"version": RUNTIME_VERSION, "at": crate::util::now_ms()}))
+            .unwrap_or_default();
+    let marker_tmp = rt.join(format!(".ready.json.tmp{}", std::process::id()));
+    fs::write(&marker_tmp, marker_text).map_err(|e| e.to_string())?;
+    let _ = fs::rename(&marker_tmp, &marker);
     Ok(rt)
 }
 
@@ -195,9 +269,10 @@ pub fn transcribe_local(
         Err(e) => return json!({"ok": false, "error": e}),
     };
     let work_dir = rt.join(format!(
-        "work-{}-{}",
+        "work-{}-{}-{}",
         crate::util::now_ms(),
-        (crate::util::now_ms() % 1000)
+        std::process::id(),
+        WORK_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     if let Err(e) = fs::create_dir_all(&work_dir) {
         return json!({"ok": false, "error": e.to_string()});
@@ -205,36 +280,29 @@ pub fn transcribe_local(
     let result = (|| -> Value {
         emit_progress(app, media_path, "extract", 0.0);
         let wav = work_dir.join("audio.wav");
-        let mut c = Command::new(ffmpeg);
-        c.args([
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            media_path,
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-c:a",
-            "pcm_s16le",
-        ])
-        .arg(&wav)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-        spawn_no_window(&mut c);
-        let out = match c.output() {
-            Ok(o) => o,
-            Err(e) => return json!({"ok": false, "error": format!("提取音频失败：{}", e)}),
-        };
+        let ff_args = vec![
+            "-y".to_string(),
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-i".to_string(),
+            media_path.to_string(),
+            "-vn".to_string(),
+            "-ac".to_string(),
+            "1".to_string(),
+            "-ar".to_string(),
+            "16000".to_string(),
+            "-c:a".to_string(),
+            "pcm_s16le".to_string(),
+            wav.to_string_lossy().to_string(),
+        ];
+        // 提取音频也支持取消：长视频不会再等 ffmpeg 完整跑完才响应取消按钮
+        let out = crate::util::run_cmd_cancellable(ffmpeg, &ff_args, 300000, &|| task.is_cancelled());
         if task.is_cancelled() {
             return json!({"ok": false, "error": "已取消识别"});
         }
-        if !out.status.success() || !wav.exists() {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            return json!({"ok": false, "error": format!("提取音频失败：{}", tail_chars(stderr.trim(), 260))});
+        if out.code != 0 || !wav.exists() {
+            return json!({"ok": false, "error": format!("提取音频失败：{}", tail_chars(out.stderr.trim(), 260))});
         }
         let lang = if language.is_empty() { "auto" } else { language };
         let out_base = work_dir.join("out");
